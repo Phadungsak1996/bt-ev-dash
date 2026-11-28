@@ -9,8 +9,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Unpack project
-        run: unzip -q -o BTEVDash.zip -d . && ls BTEVDash
+        with:
+          fetch-depth: 0
+      - name: Unpack the most recently uploaded project zip
+        run: |
+          Z=$(git log --format= --name-only --diff-filter=AM -- '*.zip' | grep -m1 -i '\.zip$')
+          echo "Using $Z"
+          unzip -q -o "$Z" -d . && ls BTEVDash
       - name: Make sure map library and Thai font are present
         run: |
           A=$GITHUB_WORKSPACE/BTEVDash/app/src/main/assets
