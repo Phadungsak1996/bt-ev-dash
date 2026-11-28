@@ -2,13 +2,15 @@ name: Build APK
 on:
   push:
   workflow_dispatch:
+permissions:
+  contents: write
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Unpack project
-        run: unzip -q BTEVDash.zip -d . && ls BTEVDash
+        run: unzip -q -o BTEVDash.zip -d . && ls BTEVDash
       - name: Make sure map library and Thai font are present
         run: |
           A=$GITHUB_WORKSPACE/BTEVDash/app/src/main/assets
@@ -25,14 +27,23 @@ jobs:
           distribution: temurin
           java-version: '17'
       - name: Use the runner's built-in Android SDK
-        run: echo "sdk.dir=$ANDROID_HOME" > BTEVDash/local.properties && cat BTEVDash/local.properties
+        run: echo "sdk.dir=$ANDROID_HOME" > BTEVDash/local.properties
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
       - name: Build
         working-directory: BTEVDash
-        run: gradle assembleRelease --no-daemon --stacktrace
+        run: gradle assembleRelease --no-daemon --stacktrace -PversionCode=${{ github.run_number }}
+      - name: Name the APK
+        run: cp BTEVDash/app/build/outputs/apk/release/*.apk BT-EV-Dash-v${{ github.run_number }}.apk
       - uses: actions/upload-artifact@v4
         with:
           name: BT-EV-Dash-apk
-          path: BTEVDash/app/build/outputs/apk/release/*.apk
+          path: BT-EV-Dash-v${{ github.run_number }}.apk
+      - name: Publish release (the app updates itself from here)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ github.run_number }}
+          name: BT EV Dash v${{ github.run_number }}
+          files: BT-EV-Dash-v${{ github.run_number }}.apk
+          make_latest: true
