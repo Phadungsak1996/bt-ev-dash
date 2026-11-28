@@ -1,0 +1,37 @@
+name: Build APK
+on:
+  push:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unpack project
+        run: unzip -q BTEVDash.zip -d . && ls BTEVDash
+      - name: Make sure map library and Thai font are present
+        run: |
+          A=$GITHUB_WORKSPACE/BTEVDash/app/src/main/assets
+          if [ ! -f $A/leaflet/leaflet.js ] || [ ! -f $A/fonts/thai-400.woff2 ]; then
+            cd /tmp && npm i leaflet@1.9.4 @fontsource/ibm-plex-sans-thai-looped@5.3.0
+            mkdir -p $A/leaflet $A/fonts
+            cp node_modules/leaflet/dist/leaflet.js node_modules/leaflet/dist/leaflet.css $A/leaflet/
+            for f in latin-300 latin-400 latin-500 latin-600 thai-300 thai-400 thai-500 thai-600; do
+              cp node_modules/@fontsource/ibm-plex-sans-thai-looped/files/ibm-plex-sans-thai-looped-$f-normal.woff2 $A/fonts/$f.woff2
+            done
+          fi
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Build
+        working-directory: BTEVDash
+        run: gradle assembleRelease --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BT-EV-Dash-apk
+          path: BTEVDash/app/build/outputs/apk/release/*.apk
