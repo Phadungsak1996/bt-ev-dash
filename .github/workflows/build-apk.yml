@@ -20,11 +20,12 @@ jobs:
               cp node_modules/@fontsource/ibm-plex-sans-thai-looped/files/ibm-plex-sans-thai-looped-$f-normal.woff2 $A/fonts/$f.woff2
             done
           fi
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
-      - uses: android-actions/setup-android@v3
+      - name: Use the runner's built-in Android SDK
+        run: echo "sdk.dir=$ANDROID_HOME" > BTEVDash/local.properties && cat BTEVDash/local.properties
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
