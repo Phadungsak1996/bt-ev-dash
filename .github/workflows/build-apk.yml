@@ -4,9 +4,13 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  pages: write
+  id-token: write
 jobs:
   build:
     runs-on: ubuntu-latest
+    environment:
+      name: github-pages
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,3 +56,11 @@ jobs:
           name: BT EV Dash v${{ github.run_number }}
           files: BT-EV-Dash-v${{ github.run_number }}.apk
           make_latest: true
+      # The same screen as a web page, for the iPhone relay (open it in the Bluefy app)
+      - name: Publish web page for iPhone (GitHub Pages)
+        uses: actions/upload-pages-artifact@v3
+        continue-on-error: true
+        with:
+          path: BTEVDash/app/src/main/assets
+      - uses: actions/deploy-pages@v4
+        continue-on-error: true
