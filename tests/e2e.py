@@ -84,6 +84,13 @@ try:
         check('settings status shows SOC and temp', '29B' in stat and 'อุณหภูมิแบต' in stat, stat)
         check('candidate list shown', pg.locator('#tempRes .row').count() >= 1)
 
+        # raw data page lists every ID heard with live bytes
+        pg.click('#btnRaw'); pg.wait_for_timeout(2500)
+        rows = pg.locator('#rawGrid > div').count(); txt = pg.inner_text('#rawGrid')
+        check('raw data page shows all IDs heard incl. 29B', rows >= 60 and '29B' in txt, f'{rows} rows')
+        check('raw page highlights changing bytes', pg.locator('#rawGrid .ch').count() >= 1)
+        pg.screenshot(path='/home/claude/test/raw.png')
+        pg.click('#rawBack'); pg.wait_for_timeout(500)
         # one-tap car test still works and matches the real van's answers
         pg.click('text=เครื่องมือผู้พัฒนา')
         pg.click('#btnAutoTest')
