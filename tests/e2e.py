@@ -1,0 +1,102 @@
+"""End-to-end test: real index.html in headless Chromium, talking to the simulated Porta + ELM327."""
+import json, subprocess, sys, time, os
+from playwright.sync_api import sync_playwright
+
+ASSETS = sys.argv[1]
+PORT = 8765
+srv = subprocess.Popen([sys.executable, '-m', 'http.server', str(PORT), '-d', ASSETS],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+time.sleep(1)
+mock = open(os.path.join(os.path.dirname(__file__), 'mock_porta.js'), encoding='utf-8').read()
+fails, errors = [], []
+
+def check(name, cond, info=''):
+    print(('PASS ' if cond else 'FAIL ') + name + (('  — ' + str(info)) if info else ''))
+    if not cond: fails.append(name)
+
+try:
+    with sync_playwright() as p:
+        b = p.chromium.launch()
+        ctx = b.new_context(geolocation={'latitude': 18.85, 'longitude': 99.03}, permissions=['geolocation'],
+                            viewport={'width': 1280, 'height': 720})
+        def route(r):
+            u = r.request.url
+            if 'open-meteo' in u:
+                return r.fulfill(status=200, content_type='application/json',
+                                 headers={'Access-Control-Allow-Origin': '*'},
+                                 body=json.dumps({'current': {'temperature_2m': 28}}))
+            if u.startswith(f'http://localhost:{PORT}'):
+                return r.continue_()
+            return r.abort()
+        ctx.route('**/*', route)
+        # saved state like a real install: USB adapter chosen, van parked 5 h (cold start)
+        ctx.add_init_script("""
+          if(!sessionStorage.getItem('seeded')){sessionStorage.setItem('seeded','1');localStorage.clear();
+            localStorage.setItem('cfg',JSON.stringify({device:{name:'สาย OBD แบบ USB',address:'usb'}}));
+            localStorage.setItem('lastAlive',JSON.stringify(Date.now()-5*3600000));}
+        """)
+        ctx.add_init_script(mock)
+        pg = ctx.new_page()
+        pg.on('pageerror', lambda e: errors.append(str(e)))
+        pg.goto(f'http://localhost:{PORT}/index.html')
+
+        pg.wait_for_function("document.getElementById('conn').textContent.includes('เชื่อมต่อแล้ว')", timeout=15000)
+        check('connects to adapter', True)
+        cfg = pg.evaluate("JSON.parse(localStorage.getItem('cfg'))")
+        check('Porta defaults: 56.2 kWh, CAN 11-bit', cfg.get('kwh') == 56.2 and cfg.get('proto') == '6', cfg)
+        g = pg.evaluate("gauges.map(x=>x.id+':'+x.role)")
+        check('SOC source is CAN 29B', 'soc29b:soc' in g, g)
+
+        pg.wait_for_function("document.getElementById('soc').textContent!=='–'", timeout=20000)
+        soc = pg.inner_text('#soc'); val = pg.evaluate("vals.soc29b")
+        check('dashboard shows real-time SOC from 29B', soc in ('84', '85') and abs(val - 84.5) < 1, f'{soc} / {val}')
+        time.sleep(4)
+        val2 = pg.evaluate("vals.soc29b")
+        check('SOC keeps updating', val2 is not None and val2 <= val, f'{val} -> {val2}')
+        check('12 V shown', '13.5' in pg.inner_text('#info'), pg.inner_text('#info'))
+        check('temp says learning before it is sure', 'เรียนรู้' in pg.inner_text('#btempNote'), pg.inner_text('#btemp') + pg.inner_text('#btempNote'))
+
+        # let the background slices hear the whole bus a few times
+        pg.wait_for_function("Object.keys(tfS.now).filter(k=>k.startsWith('3A2')).length>0", timeout=60000)
+        time.sleep(20)
+        # pretend 5 min have passed (cold-start check), then a 16 min / 6 km drive (warm-up check)
+        pg.evaluate("tfS.t0-=5*60000")
+        pg.wait_for_function("tfS.coldDone", timeout=15000)
+        check('cold-start check ran against outside air 28 °C', pg.evaluate("tf.cold") == 1)
+        time.sleep(25)   # sim battery warms ~1-2 °C, motor ~12 °C
+        pg.evaluate("odo.total+=6; tfS.t0-=16*60000")
+        pg.wait_for_function("tfS.warmDone", timeout=15000)
+        key = pg.evaluate("tempKey()")
+        top = pg.evaluate("tfRank().slice(0,4).map(x=>x.k+' '+x.s)")
+        check('learner picks the battery temperature (3A2), not motor/constant', key and key.startswith('3A2:') and key.endswith('A-40'), top)
+        pg.wait_for_function("document.getElementById('btemp').textContent!=='–'", timeout=10000)
+        bt = int(pg.inner_text('#btemp')); sim = pg.evaluate("28+(Date.now()-performance.timeOrigin)/1000*0.05")
+        check('dashboard shows battery temperature', abs(bt - sim) <= 3, f'{bt} vs sim ~{sim:.1f}')
+
+        # settings panel renders
+        pg.click("nav button[data-p='3']")
+        pg.wait_for_timeout(3500)
+        stat = pg.inner_text('#pStat')
+        check('settings status shows SOC and temp', '29B' in stat and 'อุณหภูมิแบต' in stat, stat)
+        check('candidate list shown', pg.locator('#tempRes .row').count() >= 1)
+
+        # one-tap car test still works and matches the real van's answers
+        pg.click('text=เครื่องมือผู้พัฒนา')
+        pg.click('#btnAutoTest')
+        pg.wait_for_function("document.getElementById('log').textContent.includes('สรุปผล')", timeout=120000)
+        logtxt = pg.inner_text('#log')
+        summ = logtxt[logtxt.rfind('สรุปผล'):]
+        check('auto test finds module 7E3/7EB and READY', '7EB' in summ and 'READY ✓' in summ, summ[:400])
+        pg.wait_for_function("document.getElementById('soc').textContent!=='–'&&!manual()", timeout=30000)
+        time.sleep(3)
+        check('dashboard resumes after the tool', pg.evaluate("vals.soc29b") is not None)
+        pg.screenshot(path='/home/claude/test/settings.png')
+        pg.click("nav button[data-p='0']"); pg.wait_for_timeout(800)
+        pg.screenshot(path='/home/claude/test/dashboard.png')
+        b.close()
+finally:
+    srv.terminate()
+
+check('no JavaScript errors', not errors, errors[:3])
+print('\nRESULT:', 'ALL PASS' if not fails else f'{len(fails)} FAILED: {fails}')
+sys.exit(1 if fails else 0)
