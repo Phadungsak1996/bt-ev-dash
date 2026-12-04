@@ -69,9 +69,13 @@ try:
         key = pg.evaluate("tempKey()")
         top = pg.evaluate("tfRank().slice(0,4).map(x=>x.k+' '+x.s)")
         check('learner picks the battery temperature (3A2), not motor/constant', key and key.startswith('3A2:') and key.endswith('A-40'), top)
+        mkey = pg.evaluate("motorKey()"); mtop = pg.evaluate("tfRankM().slice(0,3).map(x=>x.k+' '+x.s)")
+        check('learner picks the motor temperature (3B0 byte 2)', mkey == '3B0:2:A-40', mtop)
         pg.wait_for_function("document.getElementById('btemp').textContent!=='–'", timeout=10000)
         bt = int(pg.inner_text('#btemp')); sim = pg.evaluate("28+(Date.now()-performance.timeOrigin)/1000*0.05")
         check('dashboard shows battery temperature', abs(bt - sim) <= 3, f'{bt} vs sim ~{sim:.1f}')
+        mt = pg.inner_text('#mtemp'); msim = pg.evaluate("(t=>t<30?28.5:28.5+(t-30)*0.6)((Date.now()-performance.timeOrigin)/1000)")
+        check('dashboard shows motor temperature', mt != '–' and abs(int(mt) - msim) <= 8, f'{mt} vs sim ~{msim:.0f}')
 
         # settings panel renders
         pg.click("nav button[data-p='3']")

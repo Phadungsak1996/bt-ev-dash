@@ -10,7 +10,7 @@
   const car={
     soc:()=>84.5-el()*0.005,
     batT:()=>28+el()*0.05,     // slow warm-up
-    motT:()=>30+el()*0.5,      // fast warm-up (> 20 °C over a drive)
+    motT:()=>el()<30?28.5:28.5+(el()-30)*0.6, // at outside temp while parked, then heats fast once driving
   };
   const real=['0E1','140','141','155','165','16C','16E','1E5','271','279','287','29B','2AE','348','34A','36A','36D','36E','4C6','4D5','53D','602','3A2','3B0'];
   const ids=real.slice();
