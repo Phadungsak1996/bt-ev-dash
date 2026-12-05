@@ -3,16 +3,17 @@
 //  - 22F190 -> negative response 7F 22 31; ATRV 13.5 V in READY
 //  - lots of broadcast IDs (84 heard); SOC on 29B bytes 1-2 / 10 (84.5 at dashboard 85 %)
 //  - an unfiltered ATMA overflows the cheap adapter, so only part of the bus is seen at once
-// Test-only extras (unknown on the real van): battery temp on 3A2 byte 3 (value-40), motor temp on 3B0 byte 2,
-// a constant byte that happens to equal the outside temperature (distractor), counters and noise.
+// From the van while driving (5 Dec, dashboard 84 %): SOC on 36A byte 1 (also byte 4), battery temp on 289 bytes 1/2/4
+// (value-40, 0x4B = 35 °C), pack voltage 29A bytes 0-1 /10, cells on 5A0-5BB (slot nibble + 12-bit mV), 29B = max/min cell.
+// Test-only extras: motor temp on 3B0 byte 2, a constant byte equal to the outside temperature, counters and noise.
 (function(){
   const T0=Date.now(), el=()=> (Date.now()-T0)/1000;
   const car={
-    soc:()=>84.5-el()*0.005,
-    batT:()=>28+el()*0.05,     // slow warm-up
+    soc:()=>84.4-el()*0.005,
+    batT:()=>35+el()*0.05,     // slow warm-up (35 °C seen on the van)
     motT:()=>el()<30?28.5:28.5+(el()-30)*0.6, // at outside temp while parked, then heats fast once driving
   };
-  const real=['0E1','140','141','155','165','16C','16E','1E5','271','279','287','29B','2AE','348','34A','36A','36D','36E','4C6','4D5','53D','602','3A2','3B0'];
+  const real=['4CA','0E1','140','141','155','165','16C','16E','1E5','271','279','287','289','29A','29B','29E','2AE','348','34A','36A','36D','36E','4C6','4D5','53D','602','3B0','5A1','5A2','5A3','5AD','5AE','5AF','5B0','5B1','5B2','5B3','5B4','5B5','5B6','5B7','5B8','5BB'];
   const ids=real.slice();
   let seed=7;const rnd=()=>{seed=(seed*1103515245+12345)&0x7fffffff;return seed/0x7fffffff;};
   while(ids.length<84){const id=(0x100+Math.floor(rnd()*0x600)).toString(16).toUpperCase().padStart(3,'0');if(!ids.includes(id))ids.push(id);}
@@ -20,11 +21,15 @@
   let ctr=0;
   function frame(id){
     const b=constBytes[id].slice();
-    if(id==='29B'){const s=Math.round(car.soc()*10);b[0]=0x10;b[1]=(s>>8)&255;b[2]=s&255;b[7]=ctr&255;}
-    else if(id==='3A2'){b[3]=Math.round(car.batT())+40;b[4]=Math.round(car.batT())+40;}
+    if(id==='29B'){return [0x0D,0x01,0x4D,0x0C,0xFE,0x0F,0x0D,0x00];}           // max/min cell (not SOC)
+    else if(id==='36A'){b[0]=0;b[1]=Math.round(car.soc());b[2]=0x0B;b[3]=ctr&255;b[4]=Math.round(car.soc());}
+    else if(id==='29E'){return [0,0,0,0,Math.round(car.soc()),0,0,0];}
+    else if(id==='289'){const t=Math.round(car.batT())+40;return [0,t,t,4,t,7];}
+    else if(id==='29A'){return [0x0D,0x85,0x00,0x0F,0x08,0x0D,0x85,0x78];}
+    else if(/^5[AB]/.test(id)){const w=[0x2CF0,0x4CEF,0x6CF0,0x8CF1];return w.flatMap(x=>[x>>8,x&255]);}
     else if(id==='3B0'){b[2]=Math.round(car.motT())+40;}
     else if(id==='4C6'){b[4]=175;}                       // 87.5 under A/2 (the other SOC candidate)
-    else if(id==='36A'){b[5]=28+40;}                      // constant = outside temp (distractor)
+    else if(id==='4CA'){b[2]=28+40;}                      // constant = outside temp (distractor)
     else if(id==='348'){b[0]=ctr&255;}                    // counter
     else if(id==='155'){b[6]=Math.floor(Math.random()*256);} // noise
     return b;
